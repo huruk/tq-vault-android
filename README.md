@@ -33,6 +33,10 @@ Tap the character filter, check any combination of names, then tap Apply. Storag
 
 The selection persists across launches and USB refreshes. The Storage preset automatically includes new storage characters. If no selected characters remain, the app displays all characters.
 
+## Characters and mastery combinations
+
+Open Characters to see each imported character, their level, and chosen masteries. Use the view selector to see all mastery pairs, played pairs, or pairs you have yet to try. The tracker currently includes the eleven masteries in the tested game edition. Sync after upgrading to load character details.
+
 ## Search and details
 
 Tap Search all to choose Stats or Skill bonuses. All words must appear somewhere in the selected fields. Try fire resistance, +2, Brimstone or All Skills. Leaving Skill bonuses empty shows all indexed skill, mastery and universal bonuses. Named searches only match explicit mentions. Search all also includes internal record paths and classes.
@@ -41,7 +45,7 @@ Select Pet bonuses to list gear with Bonus to All Pets. Search all accepts pet d
 
 Tap a row for stats by source. Custom icons represent item types. Database values are indicative. Random rolls, set effects, some triggered effects and final character totals are outside the index. Unmapped fields may use technical labels.
 
-Tap All items to mix types and rarities. Clear the selection and check Relics, Potions and Epic to see all three together. No potions selects the remaining types. Anywhere limits the results to bags or equipped items when changed. These choices persist across launches.
+Tap All items to mix types and rarities. Clear the selection and check Relics, Potions and Epic to see all three together. Anywhere limits the results to bags or equipped items when changed. These choices persist across launches.
 
 A green line shows the total quantity and distinct character count when multiple selected characters hold the same base item with the same prefix and suffix. Rolls and sockets can differ. Copies on just one character do not trigger this label. Tap a row for all locations in your character selection, including those outside the current search and item filters.
 

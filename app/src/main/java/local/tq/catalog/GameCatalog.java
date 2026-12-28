@@ -280,6 +280,8 @@ final class GameCatalog {
                     int product=cls.equals("ItemArtifactFormula")?
                             (int)read(path(f.text("artifactName"))).value("levelRequirement",1):0;
                     JSONArray levels=new JSONArray();
+                    String skillId=path(f.text("itemSkillName"));
+                    Fields granted=skillId.isEmpty()?null:read(skillId);
                     String petId=path(f.text("petBonusName"));
                     Fields pet=petId.isEmpty()?null:read(petId);
                     for(int i=1;i<=depth;i++){
@@ -289,6 +291,13 @@ final class GameCatalog {
                             for(int n=bonuses.length()-1;n>=0;n--)
                                 if(bonuses.optString(n).startsWith("Requires "))bonuses.remove(n);
                             info.put(bonuses);
+                        }
+                        if(granted!=null){
+                            int skillLevel=Math.max(1,(int)f.value("itemSkillLevel",i));
+                            JSONArray effects=stats(granted,skillLevel);
+                            JSONArray details=new JSONArray().put("Skill level "+skillLevel);
+                            for(int n=0;n<effects.length();n++)details.put(effects.getString(n));
+                            info.put(3,details);
                         }
                         levels.put(info);
                     }
@@ -307,7 +316,26 @@ final class GameCatalog {
             }
             Comparator<JSONArray> order=Comparator.comparing((JSONArray a)->a.optString(0)).thenComparing(a->a.optString(1));
             gear.sort(order);sets.sort(order);recipes.sort(order);
-            JSONObject book=new JSONObject().put("names",labels).put("pieces",counts)
+            JSONObject trees=new JSONObject();
+            String[] treeNames={"Warfare","Defense","Earth","Storm","Rogue","Hunting","Spirit","Nature","Dream","Rune","Neidan"};
+            for(int tree=1;tree<=treeNames.length;tree++){
+                String base=tree<=8?"records\\ingameui\\player skills\\mastery "+tree+"\\":
+                    tree==9?"records\\xpack\\ui\\skills\\mastery 9\\":
+                    "records\\xpack"+(tree==10?"2":"4")+"\\ui\\skills\\mastery "+tree+"\\";
+                JSONArray nodes=new JSONArray();
+                for(String id:offsets.keySet()){
+                    if(!id.startsWith(base)||!id.substring(base.length()).matches("skill[0-9]+\\.dbr"))continue;
+                    Fields node=read(id);
+                    String skillId=path(node.text("skillName"));
+                    if(skillId.isEmpty()||!offsets.containsKey(skillId))continue;
+                    Fields definition=read(skillId);
+                    nodes.put(new JSONObject().put("id",skillId).put("name",skill(skillId))
+                        .put("x",(int)node.value("bitmapPositionX",1)).put("y",(int)node.value("bitmapPositionY",1))
+                        .put("max",(int)definition.value("skillMaxLevel",1)));
+                }
+                trees.put(treeNames[tree-1],nodes);
+            }
+            JSONObject book=new JSONObject().put("skillTrees",trees).put("names",labels).put("pieces",counts)
                     .put("grail",new JSONArray(gear)).put("recipes",new JSONArray(recipes)).put("sets",new JSONArray(sets));
             java.nio.file.Files.write(new File(dir,"book.json").toPath(),book.toString().getBytes(StandardCharsets.UTF_8));
         }finally{inflater.end();}

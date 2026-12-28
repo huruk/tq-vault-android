@@ -35,6 +35,7 @@ final class SaveReader {
     final List<Item> items=new ArrayList<>();
     final Map<String,JSONArray> records=new HashMap<>();
     int characters=0;
+    final JSONArray characterDetails=new JSONArray();
     void parse(byte[] data)throws Exception{
         String text=new String(data,StandardCharsets.ISO_8859_1);
         ByteBuffer b=ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
@@ -45,6 +46,7 @@ final class SaveReader {
         int n=b.getInt();
         if(n<1||n>256)throw new Invalid("Invalid character name");
         String hero=new String(data,b.position(),4*n,"UTF-32LE").replace("\0","");
+        characterDetails.put(CharacterLedger.parse(hero,data));
         int bag=0;
         Matcher marker=MARKERS.matcher(text);
         while(marker.find()){
@@ -127,6 +129,8 @@ final class SaveReader {
                 JSONArray lines=info.getJSONArray(1);
                 String source=SOURCES[j]+(j==4||j==6?"":" · "+names[j]);
                 if(lines.length()>0)sections.put(source,lines);
+                JSONArray effects=info.optJSONArray(3);
+                if(effects!=null&&effects.length()>0)sections.put("Granted skill effects ? "+source,effects);
                 JSONArray pets=info.optJSONArray(2);
                 if(pets!=null&&pets.length()>0)sections.put("Bonus to All Pets · "+source,pets);
             }
@@ -153,6 +157,7 @@ final class SaveReader {
         Path file=new File(dir,"items.json").toPath();
         JSONObject book=new JSONObject(new String(Files.readAllBytes(new File(catalog,"book.json").toPath()),StandardCharsets.UTF_8));
         book.put("items",rows);
+        book.put("characters",reader.characterDetails);
         Path tmp=file.resolveSibling("wireless.tmp");
         Files.write(tmp,book.toString().getBytes(StandardCharsets.UTF_8));
         Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);

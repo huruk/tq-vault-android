@@ -83,6 +83,10 @@ public class Main extends Activity {
                 // Support snapshots from before the numeric level field.
                 if(r.length()<12 && line.matches("Requires Level [0-9]+"))
                     required=Math.max(required,Integer.parseInt(line.substring(15)));
+                if(section.startsWith("Granted skill effects ? ")){
+                    stats.append(line).append(" ");
+                    continue;
+                }
                 StatFilter.add(values,line,pet);
                 if(pet){
                     pets.append(line).append(" ");
@@ -173,11 +177,11 @@ public class Main extends Activity {
     }
 
     int tab=0;
-    String[] queries={"","","",""};
-    String[] modes={"All","All","All","All"};
-    final String[][] options={{},{"All","Ready","Missing 1","Formula owned"},{"All","Started","Complete","Missing 1"},{"All","Owned","Missing","Epic","Legendary"}};
-    final String[] titles={"Items","Craft","Sets","Grail"};
-    final TextView[] buttons=new TextView[4];
+    String[] queries={"","","","",""};
+    String[] modes={"All","All","All","All","Characters"};
+    final String[][] options={{},{"All","Ready","Missing 1","Formula owned"},{"All","Started","Complete","Missing 1"},{"All","Owned","Missing","Epic","Legendary"},{"Characters","All combinations","Played","Missing"}};
+    final String[] titles={"Items","Craft","Sets","Grail","Characters"};
+    final TextView[] buttons=new TextView[5];
     final List<Book.Entry> matches=new ArrayList<>();
     ListView list;
     LinearLayout tools;
@@ -188,7 +192,7 @@ public class Main extends Activity {
     void navigate(int next){
         queries[tab]=search.getText().toString();
         tab=next;
-        for(int i=0;i<4;i++){
+        for(int i=0;i<buttons.length;i++){
             buttons[i].setTextColor(i==tab?0xff102426:muted);
             buttons[i].setBackgroundColor(i==tab?gold:0xff162c31);
         }
@@ -197,7 +201,7 @@ public class Main extends Activity {
         meter.setVisibility(tab==0?View.GONE:View.VISIBLE);
         progress.setVisibility(tab==0?View.GONE:View.VISIBLE);
         category.setText((tab==0?ItemFilter.label(itemChoices):modes[tab])+"  ▾");
-        search.setHint(tab==0?"Search items, stats or skills":tab==1?"Artifact or ingredient":tab==2?"Set or piece":"Equipment name or type");
+        search.setHint(tab==0?"Search items, stats or skills":tab==1?"Artifact or ingredient":tab==2?"Set or piece":tab==4?"Character or mastery":"Equipment name or type");
         if(tab==0 && !scope.equals("All"))search.setHint(scope.equals("Pet bonuses")?"e.g. damage or speed":scope.equals("Stats")?"e.g. fire resistance":"e.g. Brimstone or +2");
         list.setAdapter(tab==0?adapter:libraryRows);
         search.setText(queries[tab]);
@@ -205,6 +209,7 @@ public class Main extends Activity {
         refresh();
     }
     void filterBook(){
+        if(tab==4){filterCharacters();return;}
         List<Book.Entry> source=tab==1?book.recipes:tab==2?book.sets:book.grail;
         int completed=0;
         String q=search.getText().toString().toLowerCase(Locale.ROOT).trim();
@@ -229,10 +234,82 @@ public class Main extends Activity {
         summary.setText(source.isEmpty()?"Refresh via USB for the catalog":matches.size()+" results   ·   "+(tab==1?"Tap for ingredients":tab==2?"Tap for pieces":"Tap for locations"));
         libraryRows.notifyDataSetChanged();
     }
+    void filterCharacters(){
+        matches.clear();
+        JSONArray chars=book.data.optJSONArray("characters");
+        if(chars==null){
+            progress.setText("Character details unavailable"); meter.setMax(1); meter.setProgress(0);
+            summary.setText("Sync inventory to load character details"); libraryRows.notifyDataSetChanged(); return;
+        }
+        Map<String,List<String>> owners=new HashMap<>();
+        List<Book.Entry> entries=new ArrayList<>();
+        for(int i=0;i<chars.length();i++){
+            JSONObject c=chars.optJSONObject(i); if(c==null)continue;
+            String name=c.optString("name"); JSONArray a=c.optJSONArray("masteries");
+            List<String> m=new ArrayList<>(); if(a!=null)for(int n=0;n<a.length();n++)m.add(a.optString(n));
+            Collections.sort(m);
+            String combo=m.isEmpty()?"No mastery chosen":String.join(" + ",m);
+            String level=c.optInt("level")>0?"Level "+c.optInt("level"):"Level unknown";
+            if(m.size()==2)owners.computeIfAbsent(combo,k->new ArrayList<>()).add(name);
+            entries.add(new Book.Entry(name,level+"  ·  "+combo,combo,"character",1,1));
+        }
+        if(!modes[4].equals("Characters")){
+            entries.clear();
+            for(int i=0;i<CharacterLedger.NAMES.length;i++)for(int n=i+1;n<CharacterLedger.NAMES.length;n++){
+                List<String> pair=new ArrayList<>(Arrays.asList(CharacterLedger.NAMES[i],CharacterLedger.NAMES[n]));
+                Collections.sort(pair); String name=String.join(" + ",pair);
+                List<String> who=owners.getOrDefault(name,Collections.emptyList());
+                if(modes[4].equals("Played")&&who.isEmpty()||modes[4].equals("Missing")&&!who.isEmpty())continue;
+                entries.add(new Book.Entry(name,who.isEmpty()?"Not yet played":String.join(", ",who),who.isEmpty()?"Not yet played":String.join(", ",who),"combo",who.isEmpty()?0:1,1));
+            }
+        }
+        String q=search.getText().toString().trim().toLowerCase(Locale.ROOT);
+        for(Book.Entry e:entries)if((e.name+" "+e.info).toLowerCase(Locale.ROOT).contains(q))matches.add(e);
+        matches.sort(Comparator.comparing(e->e.name.toLowerCase(Locale.ROOT)));
+        int total=CharacterLedger.NAMES.length*(CharacterLedger.NAMES.length-1)/2;
+        progress.setText("Mastery combinations tried   "+owners.size()+" / "+total);
+        meter.setMax(total); meter.setProgress(owners.size());
+        summary.setText(matches.size()+" results  ·  Choose Characters to switch views");
+        libraryRows.notifyDataSetChanged();
+    }
     void openRow(int i){
         if(tab==0){details(visible.get(i));return;}
         Book.Entry e=matches.get(i);
+        if(tab==4&&e.type.equals("character")){showCharacter(e.name);return;}
         new AlertDialog.Builder(this).setTitle(e.name).setMessage(e.info+"\n\n"+e.details).setPositiveButton("Close",null).show();
+    }
+    void showCharacter(String name){
+        JSONArray chars=book.data.optJSONArray("characters"); JSONObject c=null;
+        for(int i=0;chars!=null&&i<chars.length();i++){
+            JSONObject candidate=chars.optJSONObject(i);
+            if(candidate!=null&&candidate.optString("name").equals(name)){c=candidate;break;}
+        }
+        if(c==null)return;
+        LinearLayout body=new LinearLayout(this); body.setOrientation(LinearLayout.VERTICAL); body.setPadding(dp(16),dp(8),dp(16),dp(12));
+        TextView heading=label(16,gold); heading.setText("Level "+(c.optInt("level")>0?c.optInt("level"):"?"));body.addView(heading);
+        JSONArray mastery=c.optJSONArray("masteries");JSONObject skills=c.optJSONObject("skills"),trees=book.data.optJSONObject("skillTrees");
+        if(skills==null||trees==null){TextView hint=label(15,muted);hint.setText("Sync inventory to load mastery trees.");body.addView(hint);}
+        else if(mastery==null||mastery.length()==0){TextView hint=label(15,muted);hint.setText("No mastery selected yet.");body.addView(hint);}
+        else for(int m=0;m<mastery.length();m++){
+            String tree=mastery.optString(m); JSONArray nodes=trees.optJSONArray(tree);
+            TextView title=label(20,gold);title.setPadding(0,dp(16),0,dp(8));title.setText(tree+" mastery");body.addView(title);
+            if(nodes==null||nodes.length()==0){TextView hint=label(14,muted);hint.setText("Tree data unavailable.");body.addView(hint);continue;}
+            Map<Integer,List<JSONObject>> rows=new TreeMap<>(Collections.reverseOrder());
+            for(int n=0;n<nodes.length();n++){JSONObject node=nodes.optJSONObject(n);if(node!=null)rows.computeIfAbsent(node.optInt("y"),k->new ArrayList<>()).add(node);}
+            for(List<JSONObject> row:rows.values()){
+                row.sort(Comparator.comparingInt(node->node.optInt("x")));
+                LinearLayout line=new LinearLayout(this);body.addView(line);
+                for(JSONObject node:row){
+                    int points=skills.optInt(node.optString("id"));int max=node.optInt("max");
+                    TextView cell=label(12,points>0?0xff81ebc7:muted);cell.setGravity(Gravity.CENTER);cell.setPadding(dp(3),dp(6),dp(3),dp(6));
+                    cell.setText(node.optString("name")+"\n"+points+(max>0?" / "+max:""));
+                    cell.setBackgroundColor(points>0?0xff20443c:0xff162c31);
+                    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(74),1);lp.setMargins(dp(2),dp(2),dp(2),dp(2));line.addView(cell,lp);
+                }
+            }
+        }
+        ScrollView scroll=new ScrollView(this);scroll.addView(body);
+        new AlertDialog.Builder(this).setTitle(name).setView(scroll).setPositiveButton("Close",null).show();
     }
     class LibraryRows extends BaseAdapter {
         public int getCount(){return matches.size();}
@@ -346,7 +423,10 @@ public class Main extends Activity {
 
     void chooseItems(){
         Set<String> draft=new HashSet<>(itemChoices);
-        if(draft.isEmpty())Collections.addAll(draft,ItemFilter.TYPES);
+        if(draft.isEmpty()){
+            Collections.addAll(draft,ItemFilter.TYPES);
+            Collections.addAll(draft,ItemFilter.RARITIES);
+        }
         Map<String,CheckBox> boxes=new LinkedHashMap<>();
         LinearLayout content=new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -393,7 +473,15 @@ public class Main extends Activity {
                 box.setTextSize(15);
                 box.setChecked(draft.contains(option));
                 box.setOnClickListener(v->{
-                    if(box.isChecked()&&group==ItemFilter.RARITIES&&draft.containsAll(Arrays.asList(ItemFilter.TYPES))){
+                    // When leaving the default all-selected state, filter by the edited group.
+                    if(!box.isChecked() && draft.containsAll(Arrays.asList(ItemFilter.TYPES))
+                            && draft.containsAll(Arrays.asList(ItemFilter.RARITIES))){
+                        String[] other=group==ItemFilter.TYPES?ItemFilter.RARITIES:ItemFilter.TYPES;
+                        for(String choice:other){
+                            boxes.get(choice).setChecked(false);
+                            draft.remove(choice);
+                        }
+                    }else if(box.isChecked()&&group==ItemFilter.RARITIES&&draft.containsAll(Arrays.asList(ItemFilter.TYPES))){
                         for(String type:ItemFilter.TYPES){
                             boxes.get(type).setChecked(false);
                             draft.remove(type);
@@ -406,7 +494,7 @@ public class Main extends Activity {
                 line.addView(box,new LinearLayout.LayoutParams(0,dp(44),1));
             }
         }
-        for(String option:new String[]{"All","No potions","Clear"}){
+        for(String option:new String[]{"All","Clear"}){
             Button b=new Button(this);
             b.setAllCaps(false);
             b.setText(option);
@@ -414,11 +502,11 @@ public class Main extends Activity {
             b.setOnClickListener(v->{
                 draft.clear();
                 if(!option.equals("Clear"))Collections.addAll(draft,ItemFilter.TYPES);
-                if(option.equals("No potions"))draft.remove("Potions");
+                if(option.equals("All"))Collections.addAll(draft,ItemFilter.RARITIES);
                 boxes.forEach((key,box)->box.setChecked(draft.contains(key)));
                 update.run();
             });
-            shortcuts.addView(b,new LinearLayout.LayoutParams(0,dp(48),option.equals("No potions")?1.5f:1));
+            shortcuts.addView(b,new LinearLayout.LayoutParams(0,dp(48),1));
         }
         picker.show();
         update.run();
@@ -520,7 +608,7 @@ public class Main extends Activity {
         }
         initialize(page,true);
         LinearLayout tabs=new LinearLayout(this);
-        for(int i=0;i<4;i++){
+        for(int i:new int[]{4,0,1,2,3}){
             final int n=i;
             TextView b=buttons[i]=label(15,gold);
             b.setText(titles[i]);

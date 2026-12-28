@@ -10,7 +10,7 @@ import java.util.*;
 /** A cache is published only after both files were built for one installed version. */
 final class InstalledGame {
     static final String GAME="com.dotemu.titanquest";
-    static final String FORMAT="ledger-v3-";
+    static final String FORMAT="ledger-v5-";
     final ApplicationInfo app;
     final File directory;
     final String version;

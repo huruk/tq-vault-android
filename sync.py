@@ -1,4 +1,4 @@
-from attributes import stats, pet_stats, skill_paths, duplicates, level_data, derived_level, attribute_count
+from attributes import stats, pet_stats, granted_stats, skill_paths, duplicates, level_data, derived_level, attribute_count
 from catalog import catalog
 import base64, gzip, io, json, re, shutil, struct, subprocess, tempfile, zipfile, zlib
 from pathlib import Path
@@ -104,11 +104,38 @@ def inventory(data):
             rows.append([hero, "Equipped" if not bag else "Bag "+str(bag), *[x.replace("/", chr(92)) for x in ids],*levels])
     return rows
 
+def character_info(data):
+    text=data.decode("latin1")
+    def field(marker):
+        match=re.search(marker,text)
+        if not match or match.start()<4 or uint(data,match.start()-4)!=len(marker): return 0
+        return uint(data,match.end())
+    pos=text.index("myPlayerName")+12
+    length=uint(data,pos)
+    name=data[pos+4:pos+4+4*length].decode("utf-32le").rstrip("\0")
+    paths={"warfare":"Warfare","defensive":"Defense","hunting":"Hunting","stealth":"Rogue","earth":"Earth","storm":"Storm","nature":"Nature","spirit":"Spirit","dream":"Dream","runemaster":"Rune","neidan":"Neidan"}
+    masteries=set()
+    for m in re.finditer("skillName",text):
+        if m.start()<4 or uint(data,m.start()-4)!=9 or m.end()+4>len(data): continue
+        n=uint(data,m.end()); start=m.end()+4
+        if n<1 or n>512 or start+n+18>len(data): continue
+        path=data[start:start+n].decode("latin1").lower().replace("/",chr(92))
+        folder=path.split(chr(92))[-2] if chr(92) in path else ""
+        filename=path.split(chr(92))[-1]
+        if folder not in paths or filename not in (folder+"mastery.dbr","runemaster_mastery.dbr"):continue
+        tail=start+n
+        if uint(data,tail)==10 and data[tail+4:tail+14]==b"skillLevel" and uint(data,tail+14)>0:
+            masteries.add(paths[folder])
+    return {"name":name,"level":field("playerLevel"),"masteries":sorted(masteries)}
+
 if __name__=="__main__":
     files = adb("shell", "ls "+ROOT+"/*/Player.chr").decode().splitlines()
     rows = []
+    characters = []
     for path in files:
-        rows.extend(inventory(adb("exec-out","cat",path)))
+        save=adb("exec-out","cat",path)
+        rows.extend(inventory(save))
+        characters.append(character_info(save))
     print(len(files),len(rows),Counter(r[0] for r in rows))
     wanted = {x for r in rows for x in r[2:-2] if x}
 
@@ -158,7 +185,7 @@ if __name__=="__main__":
             levels=[]
             for level in range(1,max(1,depth)+1):
                 req=f.get("levelRequirement",(0,))
-                levels.append([max(product_level(f),int(req[min(level,len(req))-1])),stats(f,tags,db,level),pet_stats(f,tags,db,level)])
+                levels.append([max(product_level(f),int(req[min(level,len(req))-1])),stats(f,tags,db,level),pet_stats(f,tags,db,level),granted_stats(f,tags,db,level)])
             record=[label(k),cls,f.get("itemClassification",""),levels,*level_data(f,costs)]
             stream.write((k+"\t"+json.dumps(record,ensure_ascii=True)+"\n").encode("utf8"))
     labels = {k:label(k) for k in wanted|{""}}
@@ -189,6 +216,9 @@ if __name__=="__main__":
                 title_source=source if "Completion" in source else source+" · "+labels[key]
                 if lines:
                     sections[title_source]=lines
+                effects=granted_stats(db.get(key,{}),tags,db,level)
+                if effects:
+                    sections["Granted skill effects ? "+title_source]=effects
                 pets=pet_stats(db.get(key,{}),tags,db,level)
                 if pets:
                     sections["Bonus to All Pets · "+title_source]=pets
@@ -206,6 +236,7 @@ if __name__=="__main__":
     result.sort(key=lambda r:(r[0].lower(),r[1],r[2]))
     print(len(result),"groups",Counter(r[4] for r in result))
     book["items"]=result
+    book["characters"]=characters
     payload = json.dumps(book).encode()
     adb("shell","am","force-stop",APP)
     adb("shell","-T","run-as",APP,"sh","-c","'base64 -d > records.tmp'",input=base64.b64encode(cache.getvalue()))

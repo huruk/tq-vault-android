@@ -17,6 +17,13 @@ public class LedgerTest {
         assert new StatFilter("damage = 50%, pets physical damage = 40").matches(values);
         assert !new StatFilter("speed > 0").matches(values);
     }
+    @org.junit.Test
+    public void masteryPaths(){
+        assert CharacterLedger.mastery("Records/Skills/Stealth/StealthMastery.dbr").equals("Rogue");
+        assert CharacterLedger.mastery("Records/XPack2/Skills/RuneMaster/RuneMaster_Mastery.dbr").equals("Rune");
+        assert CharacterLedger.mastery("Records/XPack4/Skills/Neidan/neidanmastery.dbr").equals("Neidan");
+        assert CharacterLedger.mastery("Records/Skills/Stealth/Poison.dbr").isEmpty();
+    }
     static JSONArray row(String id,int n,int level) throws JSONException {
         return new JSONArray().put("Item").put("Hero").put("Bag 1").put(n)
             .put(7,id).put(12,level);

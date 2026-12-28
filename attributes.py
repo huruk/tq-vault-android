@@ -14,6 +14,14 @@ def pet_stats(fields,tags,db,level=1):
     path=fields.get("petBonusName","").lower().replace("/", "\\")
     return [s for s in stats(db.get(path,{}),tags,db,level) if not s.startswith("Requires ")] if path else []
 
+def granted_stats(fields,tags,db,level=1):
+    path=fields.get("itemSkillName","").lower().replace("/", "\\")
+    if not path or path not in db:
+        return []
+    levels=fields.get("itemSkillLevel",(1,))
+    skill_level=max(1,int(levels[min(level,len(levels))-1]))
+    return ["Skill level "+str(skill_level)]+stats(db[path],tags,db,skill_level)
+
 def stats(fields,tags,db,level=1):
     def value(k):
         seq=fields.get(k,(0,))

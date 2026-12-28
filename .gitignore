@@ -1,0 +1,11 @@
+.gradle/
+build/
+.idea/
+*.iml
+local.properties
+signing/
+*.jks
+*.keystore
+__pycache__/
+.legacy-build/
+.vscode/settings.json

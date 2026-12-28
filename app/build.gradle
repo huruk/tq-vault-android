@@ -1,0 +1,48 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'local.tq.catalog'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'local.tq.catalog'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+
+    // Preserve the pre-Gradle installation locally. Fresh clones use Android's default debug key.
+    signingConfigs {
+        debug {
+            def previousKey = rootProject.file('signing/ledger-debug.jks')
+            if (previousKey.isFile()) {
+                storeFile previousKey
+                storePassword 'android'
+                keyAlias 'debug'
+                keyPassword 'android'
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    testOptions.unitTests.all { enableAssertions = true }
+}
+
+dependencies {
+    // Use the Java SPAKE2 implementation to avoid the old native library's RELRO issue.
+    implementation('com.github.MuntashirAkon:libadb-android:3.1.1') {
+        exclude group: 'com.github.MuntashirAkon.spake2-java', module: 'spake2-android'
+    }
+    implementation 'com.github.MuntashirAkon.spake2-java:spake2-java:3.0.0'
+    implementation 'org.bouncycastle:bcprov-jdk15to18:1.81'
+    implementation 'org.conscrypt:conscrypt-android:2.10.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}

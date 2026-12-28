@@ -292,21 +292,47 @@ public class Main extends Activity {
         else if(mastery==null||mastery.length()==0){TextView hint=label(15,muted);hint.setText("No mastery selected yet.");body.addView(hint);}
         else for(int m=0;m<mastery.length();m++){
             String tree=mastery.optString(m); JSONArray nodes=trees.optJSONArray(tree);
-            TextView title=label(20,gold);title.setPadding(0,dp(16),0,dp(8));title.setText(tree+" mastery");body.addView(title);
+            int masteryPoints=0;
+            for(Iterator<String> keys=skills.keys();keys.hasNext();){String key=keys.next();if(CharacterLedger.mastery(key).equals(tree))masteryPoints=skills.optInt(key);}
+            TextView title=label(20,gold);title.setPadding(0,dp(16),0,dp(8));title.setText(tree+" mastery  ?  "+masteryPoints+" / 40");body.addView(title);
             if(nodes==null||nodes.length()==0){TextView hint=label(14,muted);hint.setText("Tree data unavailable.");body.addView(hint);continue;}
-            Map<Integer,List<JSONObject>> rows=new TreeMap<>(Collections.reverseOrder());
-            for(int n=0;n<nodes.length();n++){JSONObject node=nodes.optJSONObject(n);if(node!=null)rows.computeIfAbsent(node.optInt("y"),k->new ArrayList<>()).add(node);}
-            for(List<JSONObject> row:rows.values()){
-                row.sort(Comparator.comparingInt(node->node.optInt("x")));
-                LinearLayout line=new LinearLayout(this);body.addView(line);
-                for(JSONObject node:row){
-                    int points=skills.optInt(node.optString("id"));int max=node.optInt("max");
-                    TextView cell=label(12,points>0?0xff81ebc7:muted);cell.setGravity(Gravity.CENTER);cell.setPadding(dp(3),dp(6),dp(3),dp(6));
-                    cell.setText(node.optString("name")+"\n"+points+(max>0?" / "+max:""));
-                    cell.setBackgroundColor(points>0?0xff20443c:0xff162c31);
-                    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(74),1);lp.setMargins(dp(2),dp(2),dp(2),dp(2));line.addView(cell,lp);
-                }
+            // Keep the game's columns and tiers, including empty positions.
+            HorizontalScrollView horizontal=new HorizontalScrollView(this);
+            horizontal.setFillViewport(false);
+            FrameLayout grid=new FrameLayout(this);
+            int minX=Integer.MAX_VALUE,minY=Integer.MAX_VALUE;
+            for(int n=0;n<nodes.length();n++){JSONObject node=nodes.optJSONObject(n);if(node!=null){minX=Math.min(minX,node.optInt("x"));minY=Math.min(minY,node.optInt("y"));}}
+            Set<String> occupied=new HashSet<>();
+            int lastColumn=0,lastRow=0;
+            for(int n=0;n<nodes.length();n++){
+                JSONObject node=nodes.optJSONObject(n);if(node==null)continue;
+                int col=Math.max(0,(int)Math.round((node.optInt("x")-minX)/100.0));
+                int row=Math.max(0,(int)Math.round((node.optInt("y")-minY)/69.0));
+                while(!occupied.add(row+":"+col))col++;
+                lastColumn=Math.max(lastColumn,col);lastRow=Math.max(lastRow,row);
+                int points=skills.optInt(node.optString("id")),max=node.optInt("max");
+                LinearLayout cell=new LinearLayout(this);cell.setOrientation(LinearLayout.VERTICAL);cell.setGravity(Gravity.CENTER);
+                cell.setBackgroundColor(points>0?0xff20443c:0xff162c31);
+                FrameLayout iconFrame=new FrameLayout(this);
+                TextView fallback=label(14,points>0?gold:muted);fallback.setGravity(Gravity.CENTER);
+                String skillName=node.optString("name");String[] words=skillName.split("\\s+");
+                String initials=words.length>1?words[0].substring(0,1)+words[1].substring(0,1):skillName.substring(0,Math.min(2,skillName.length()));
+                fallback.setText(initials.toUpperCase(Locale.ROOT));
+                iconFrame.addView(fallback,new FrameLayout.LayoutParams(-1,-1));
+                ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                iconFrame.addView(image,new FrameLayout.LayoutParams(-1,-1));
+                cell.addView(iconFrame,new LinearLayout.LayoutParams(dp(40),dp(40)));
+                TextView caption=label(11,points>0?0xff81ebc7:muted);caption.setGravity(Gravity.CENTER);
+                caption.setMaxLines(2);caption.setText(skillName);cell.addView(caption,new LinearLayout.LayoutParams(-1,dp(30)));
+                TextView amount=label(12,points>0?gold:muted);amount.setGravity(Gravity.CENTER);amount.setText(points+(max>0?" / "+max:""));cell.addView(amount);
+                cell.setOnClickListener(v->new AlertDialog.Builder(this).setTitle(skillName).setMessage("Saved skill level  "+points+(max>0?" / "+max:"")).setPositiveButton("Close",null).show());
+                FrameLayout.LayoutParams place=new FrameLayout.LayoutParams(dp(92),dp(96));place.leftMargin=dp(col*96);place.topMargin=dp(row*100);grid.addView(cell,place);
+                setup.execute(()->{android.graphics.Bitmap bitmap=SkillIcons.load(getApplicationContext()).get(SkillIcons.normalize(skillName));if(bitmap!=null)runOnUiThread(()->{image.setImageBitmap(bitmap);fallback.setVisibility(View.GONE);});});
             }
+            horizontal.addView(grid,new HorizontalScrollView.LayoutParams(dp((lastColumn+1)*96),dp((lastRow+1)*100)));
+            body.addView(horizontal);
+            TextView note=label(12,muted);note.setText("Swipe sideways to see the full tree ? tap a skill for details");body.addView(note);
+
         }
         ScrollView scroll=new ScrollView(this);scroll.addView(body);
         new AlertDialog.Builder(this).setTitle(name).setView(scroll).setPositiveButton("Close",null).show();

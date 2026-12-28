@@ -115,6 +115,7 @@ def character_info(data):
     name=data[pos+4:pos+4+4*length].decode("utf-32le").rstrip("\0")
     paths={"warfare":"Warfare","defensive":"Defense","hunting":"Hunting","stealth":"Rogue","earth":"Earth","storm":"Storm","nature":"Nature","spirit":"Spirit","dream":"Dream","runemaster":"Rune","neidan":"Neidan"}
     masteries=set()
+    skill_levels={}
     for m in re.finditer("skillName",text):
         if m.start()<4 or uint(data,m.start()-4)!=9 or m.end()+4>len(data): continue
         n=uint(data,m.end()); start=m.end()+4
@@ -122,11 +123,14 @@ def character_info(data):
         path=data[start:start+n].decode("latin1").lower().replace("/",chr(92))
         folder=path.split(chr(92))[-2] if chr(92) in path else ""
         filename=path.split(chr(92))[-1]
-        if folder not in paths or filename not in (folder+"mastery.dbr","runemaster_mastery.dbr"):continue
         tail=start+n
-        if uint(data,tail)==10 and data[tail+4:tail+14]==b"skillLevel" and uint(data,tail+14)>0:
-            masteries.add(paths[folder])
-    return {"name":name,"level":field("playerLevel"),"masteries":sorted(masteries)}
+        if uint(data,tail)==10 and data[tail+4:tail+14]==b"skillLevel":
+            level=uint(data,tail+14)
+            if not 0<level<1000:continue
+            skill_levels[path]=level
+            if folder in paths and filename in (folder+"mastery.dbr","runemaster_mastery.dbr"):
+                masteries.add(paths[folder])
+    return {"name":name,"level":field("playerLevel"),"masteries":sorted(masteries),"skills":skill_levels}
 
 if __name__=="__main__":
     files = adb("shell", "ls "+ROOT+"/*/Player.chr").decode().splitlines()
@@ -235,6 +239,31 @@ if __name__=="__main__":
         raise ValueError("Empty inventory")
     result.sort(key=lambda r:(r[0].lower(),r[1],r[2]))
     print(len(result),"groups",Counter(r[4] for r in result))
+    # The installed catalog supplies the mastery layout for both import paths.
+    tree_names=["Warfare","Defense","Earth","Storm","Rogue","Hunting","Spirit","Nature","Dream","Rune","Neidan"]
+    strings=[]
+    pos=uint(data,16); count=uint(data,pos); pos+=4
+    for _ in range(count):
+        value,pos=string(data,pos); strings.append(value.lower())
+    tree_paths=[]
+    for i in range(1,12):
+        root=("records\\ingameui\\player skills\\" if i<=8 else
+              "records\\xpack\\ui\\skills\\" if i==9 else
+              "records\\xpack"+("2" if i==10 else "4")+"\\ui\\skills\\")
+        tree_paths.append(root+"mastery "+str(i)+"\\")
+    wanted_ui={x for x in strings if any(re.fullmatch(re.escape(root)+r"skill[0-9]+\.dbr",x) for root in tree_paths)}
+    ui=dict(records(data,wanted_ui,False))
+    skill_ids={f.get("skillName","").lower().replace("/",chr(92)) for f in ui.values()}
+    definitions=dict(records(data,skill_ids,False))
+    trees={name:[] for name in tree_names}
+    for path,node in ui.items():
+        index=next((i for i,root in enumerate(tree_paths) if path.startswith(root)),None)
+        skill_id=node.get("skillName","").lower().replace("/",chr(92))
+        if index is None or skill_id not in definitions:continue
+        definition=definitions[skill_id]
+        title=tags.get(definition.get("skillDisplayName","").lower(),"") or skill_id.split(chr(92))[-1].removesuffix(".dbr")
+        trees[tree_names[index]].append({"id":skill_id,"name":title,"x":int(node.get("bitmapPositionX",(0,))[0]),"y":int(node.get("bitmapPositionY",(0,))[0]),"max":int(definition.get("skillMaxLevel",(0,))[0])})
+    book["skillTrees"]=trees
     book["items"]=result
     book["characters"]=characters
     payload = json.dumps(book).encode()

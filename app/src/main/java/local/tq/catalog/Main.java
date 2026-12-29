@@ -182,6 +182,8 @@ public class Main extends Activity {
     final String[][] options={{},{"All","Ready","Missing 1","Formula owned"},{"All","Started","Complete","Missing 1"},{"All","Owned","Missing","Epic","Legendary"},{"Characters","All combinations","Played","Missing"}};
     final String[] titles={"Items","Craft","Sets","Grail","Characters"};
     final TextView[] buttons=new TextView[5];
+    TextView itemsTab;
+    LinearLayout itemMenu;
     final List<Book.Entry> matches=new ArrayList<>();
     ListView list;
     LinearLayout tools;
@@ -196,6 +198,9 @@ public class Main extends Activity {
             buttons[i].setTextColor(i==tab?0xff102426:muted);
             buttons[i].setBackgroundColor(i==tab?gold:0xff162c31);
         }
+        itemsTab.setTextColor(tab!=4?0xff102426:muted);
+        itemsTab.setBackgroundColor(tab!=4?gold:0xff162c31);
+        itemMenu.setVisibility(tab==4?View.GONE:View.VISIBLE);
         tools.setVisibility(tab==0?View.VISIBLE:View.GONE);
         levelButton.setVisibility(tab==0?View.VISIBLE:View.GONE);
         meter.setVisibility(tab==0?View.GONE:View.VISIBLE);
@@ -324,14 +329,14 @@ public class Main extends Activity {
                 cell.addView(iconFrame,new LinearLayout.LayoutParams(dp(40),dp(40)));
                 TextView caption=label(11,points>0?0xff81ebc7:muted);caption.setGravity(Gravity.CENTER);
                 caption.setMaxLines(2);caption.setText(skillName);cell.addView(caption,new LinearLayout.LayoutParams(-1,dp(30)));
-                TextView amount=label(12,points>0?gold:muted);amount.setGravity(Gravity.CENTER);amount.setText(points+(max>0?" / "+max:""));cell.addView(amount);
+                TextView amount=label(12,points>0?gold:muted);amount.setGravity(Gravity.CENTER);amount.setText(points>0?points+(max>0?" / "+max:""):"Not taken");cell.addView(amount);
                 cell.setOnClickListener(v->new AlertDialog.Builder(this).setTitle(skillName).setMessage("Saved skill level  "+points+(max>0?" / "+max:"")).setPositiveButton("Close",null).show());
                 FrameLayout.LayoutParams place=new FrameLayout.LayoutParams(dp(92),dp(96));place.leftMargin=dp(col*96);place.topMargin=dp(row*100);grid.addView(cell,place);
                 setup.execute(()->{android.graphics.Bitmap bitmap=SkillIcons.load(getApplicationContext()).get(SkillIcons.normalize(skillName));if(bitmap!=null)runOnUiThread(()->{image.setImageBitmap(bitmap);fallback.setVisibility(View.GONE);});});
             }
             horizontal.addView(grid,new HorizontalScrollView.LayoutParams(dp((lastColumn+1)*96),dp((lastRow+1)*100)));
             body.addView(horizontal);
-            TextView note=label(12,muted);note.setText("Swipe sideways to see the full tree ? tap a skill for details");body.addView(note);
+            TextView note=label(12,muted);note.setText("Green: taken   ?   Grey: not taken\nSwipe sideways to see the full tree");body.addView(note);
 
         }
         ScrollView scroll=new ScrollView(this);scroll.addView(body);
@@ -634,16 +639,25 @@ public class Main extends Activity {
         }
         initialize(page,true);
         LinearLayout tabs=new LinearLayout(this);
-        for(int i:new int[]{4,0,1,2,3}){
-            final int n=i;
-            TextView b=buttons[i]=label(15,gold);
-            b.setText(titles[i]);
-            b.setGravity(Gravity.CENTER);
-            b.setOnClickListener(v->navigate(n));
-            tabs.addView(b,new LinearLayout.LayoutParams(0,dp(44),1));
-        }
+        TextView charactersTab=buttons[4]=label(15,gold);
+        charactersTab.setText("Characters");charactersTab.setGravity(Gravity.CENTER);
+        charactersTab.setOnClickListener(v->navigate(4));
+        tabs.addView(charactersTab,new LinearLayout.LayoutParams(0,dp(44),1));
+        itemsTab=label(15,gold);itemsTab.setText("Items");itemsTab.setGravity(Gravity.CENTER);
+        itemsTab.setOnClickListener(v->navigate(0));
+        tabs.addView(itemsTab,new LinearLayout.LayoutParams(0,dp(44),1));
         if(wide)tabs.addView(sync,new LinearLayout.LayoutParams(dp(60),dp(44)));
         page.addView(tabs);
+        itemMenu=new LinearLayout(this);
+        for(int i=0;i<4;i++){
+            final int n=i;
+            TextView button=buttons[i]=label(14,gold);
+            button.setText(i==0?"All items":titles[i]);
+            button.setGravity(Gravity.CENTER);
+            button.setOnClickListener(v->navigate(n));
+            itemMenu.addView(button,new LinearLayout.LayoutParams(0,dp(40),1));
+        }
+        page.addView(itemMenu);
         search=new EditText(this);
         search.setSingleLine();
         search.setHint("Search items, stats or skills");

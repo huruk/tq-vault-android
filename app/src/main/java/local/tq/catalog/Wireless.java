@@ -102,7 +102,11 @@ public class Wireless extends Activity {
             String cmd="exec:cd "+ROOT+" || exit 1; for f in */Player.chr; do "+
                 "test -f \"$f\" || exit 2; printf C:; stat -c %s \"$f\" || exit 3; cat \"$f\" || exit 4; "+
                 "dir=${f%/Player.chr}; for i in 0 1 2; do b=\"$dir/${i}winsys.dxg\"; printf B%s: \"$i\"; "+
-                "if test -f \"$b\"; then stat -c %s \"$b\" || exit 5; cat \"$b\" || exit 6; else echo 0; fi; done; done; echo END";
+                "if test -f \"$b\"; then stat -c %s \"$b\" || exit 5; cat \"$b\" || exit 6; else echo 0; fi; done; done; "+
+                "if test -d ../Sys; then cd ../Sys || exit 7; test -r . || exit 8; fi; "+
+                "i=0; for f in winsys.dxg 0miscsys.dxg 1miscsys.dxg 2miscsys.dxg; do "+
+                "printf S%s: \"$i\"; if test -f \"$f\"; then test -s \"$f\" || exit 9; "+
+                "stat -c %s \"$f\" || exit 10; cat \"$f\" || exit 11; else echo 0; fi; i=$((i+1)); done; echo END";
             try(AdbStream stream=openStream(cmd)){
                 InputStream in=stream.openInputStream();
                 ByteArrayOutputStream out=new ByteArrayOutputStream();

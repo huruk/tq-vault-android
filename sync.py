@@ -66,7 +66,7 @@ def records(data, wanted, include_items=True):
             p += 8+4*num
         yield name,fields
 
-def inventory(data,hero=None,bank=None):
+def inventory(data,hero=None,bank=None,attached=None):
     if bank is None:
         start = data.index(b"myPlayerName")+12
         hero = data[start+4:start+4+4*uint(data,start)].decode("utf-32-le").strip("\0")
@@ -114,6 +114,8 @@ def inventory(data,hero=None,bank=None):
                     val,p = string(data,p)
                     extra[("relicBonus","relicName2","relicBonus2").index(field)]=val.lower()
             ids.extend(extra)
+            if attached is not None and not bag and data[p+4:p+13]==b"end_block" and data[p+21:p+33]==b"itemAttached" and uint(data,p+33)==1:
+                attached.append([x.replace("/",chr(92)) for x in ids]+[levels[0] if ids[3] else 1,levels[1] if ids[5] else 1])
             place="Bank "+str(bank+1) if bank is not None else ("Equipped" if not bag else "Bag "+str(bag))
             rows.append([hero, place, *[x.replace("/", chr(92)) for x in ids],*levels])
     if bank is not None and len(rows)!=expected:
@@ -146,7 +148,26 @@ def character_info(data):
             skill_levels[path]=level
             if folder in paths and filename in (folder+"mastery.dbr","runemaster_mastery.dbr"):
                 masteries.add(paths[folder])
-    return {"name":name,"level":field("playerLevel"),"masteries":sorted(masteries),"skills":skill_levels}
+    result={"name":name,"level":field("playerLevel"),"masteries":sorted(masteries),"skills":skill_levels}
+    anchor=data.find(b"modifierPoints")
+    block=re.search(rb"(?:\x04\0\0\0temp.{4}){5}",data[anchor:anchor+256],re.S)
+    if anchor>=0 and block:
+        base=[struct.unpack_from("<f",block[0],12*i+8)[0] for i in range(5)]
+        if all(0<x<100000 for x in base):result["baseStats"]=base
+    return result
+
+def shared_inventory():
+    folder=ROOT.rsplit("/",1)[0]+"/Sys"
+    files=set(adb("shell","if test -d "+folder+"; then ls "+folder+"; fi").decode().splitlines())
+    result=[]
+    for slot,filename in enumerate(("winsys.dxg","0miscsys.dxg","1miscsys.dxg","2miscsys.dxg")):
+        if filename not in files:
+            continue
+        data=adb("exec-out","cat",folder+"/"+filename)
+        for row in inventory(data,"Components" if slot else "Shared stash",0):
+            row[1]="Page "+str(slot) if slot else "Transfer"
+            result.append(row)
+    return result
 
 if __name__=="__main__":
     files = adb("shell", "ls "+ROOT+"/*/Player.chr").decode().splitlines()
@@ -155,14 +176,16 @@ if __name__=="__main__":
     bank_files=set(adb("shell","find "+ROOT+" -maxdepth 2 -name '*winsys.dxg' -type f").decode().splitlines())
     for path in files:
         save=adb("exec-out","cat",path)
-        rows.extend(inventory(save))
         character=character_info(save)
+        character["attached"]=[]
+        rows.extend(inventory(save,attached=character["attached"]))
         characters.append(character)
         folder=path.rsplit("/",1)[0]
         for slot in range(3):
             bank_path=folder+"/"+str(slot)+"winsys.dxg"
             if bank_path in bank_files:
                 rows.extend(inventory(adb("exec-out","cat",bank_path),character["name"],slot))
+    rows.extend(shared_inventory())
     print(len(files),len(rows),Counter(r[0] for r in rows))
     wanted = {x for r in rows for x in r[2:-2] if x}
 

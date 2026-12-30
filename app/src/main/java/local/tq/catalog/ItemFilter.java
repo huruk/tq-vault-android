@@ -28,6 +28,8 @@ final class ItemFilter {
         return name.isEmpty()?"Unrated":name.equals("Normal")?"Common":name;
     }
     static boolean matches(Set<String> picks,String location,JSONArray row){
+        if(location.equals("Shared stash")&&!row.optString(2).equals("Transfer"))return false;
+        if(location.equals("Components")&&!row.optString(2).startsWith("Page "))return false;
         if(location.equals("Equipped")&&!row.optString(2).equals("Equipped"))return false;
         if(location.equals("Bags")&&!row.optString(2).startsWith("Bag"))return false;
         if(location.equals("Bank")&&!row.optString(2).startsWith("Bank "))return false;
@@ -47,6 +49,8 @@ final class ItemFilter {
             owners.add(r.optString(1));
             qty+=r.optInt(3);
         }
-        return owners.size()>1?qty+" copies on "+owners.size()+" characters":"";
+        if(owners.size()<2)return "";
+        if(owners.contains("Shared stash")||owners.contains("Components"))return qty+" copies across "+owners.size()+" sources";
+        return qty+" copies on "+owners.size()+" characters";
     }
 }

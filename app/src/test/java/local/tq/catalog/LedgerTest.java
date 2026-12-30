@@ -37,6 +37,31 @@ public class LedgerTest {
         assert ItemFilter.matches(picks,"Anywhere",row("sword",1,1).put(5,"WeaponMelee_Sword"));
         assert !ItemFilter.matches(picks,"Anywhere",row("shield",1,1).put(5,"WeaponArmor_Shield"));
     }
+    @org.junit.Test
+    public void finderRequirements(){
+        assert Gear.calculate("50+((itemLevel-1)*4.75)",2)==55;
+        assert Gear.calculate("117 + ( (itemLevel-31) * 1.5)",32)==119;
+        assert !Gear.fits(new int[]{120,60,0},new int[]{119,0,0});
+        assert Gear.fits(new int[]{120,60,0},new int[]{120,0,0});
+        assert !Gear.fits(new int[]{-1,0,0},new int[]{150,0,0});
+        assert Gear.relevant("+1 to Earth Mastery +2 to Onslaught",Collections.singleton("onslaught"));
+        assert !Gear.relevant("+1 to Warfare Mastery",Collections.singleton("earth mastery"));
+    }
+    @org.junit.Test
+    public void estimatedAttributes(){
+        Attributes a=new Attributes();
+        a.base[0]=100;
+        GameCatalog.Fields mastery=new GameCatalog.Fields();
+        mastery.put("characterStrength",new double[]{1.5,3});
+        a.add(mastery,2,a.mastery);
+        GameCatalog.Fields gear=new GameCatalog.Fields();
+        gear.put("characterStrength",new double[]{7});
+        gear.put("characterStrengthModifier",new double[]{10});
+        a.add(gear,1,a.equipment);
+        a.passive[0]=5;
+        assert a.total(0)==126;
+        assert a.total(1)==0;
+    }
     static JSONArray row(String id,int n,int level) throws JSONException {
         return new JSONArray().put("Item").put("Hero").put("Bag 1").put(n)
             .put(7,id).put(12,level);
@@ -70,6 +95,12 @@ public class LedgerTest {
         List<JSONArray> rows=new ArrayList<>();
         for(String id:new String[]{"f","g","b"})rows.add(row(id,1,1));
         rows.add(row("a",1,3));
+        JSONArray shared=row("a",1,3).put(1,"Components").put(2,"Page 2");
+        assert ItemFilter.matches(Collections.emptySet(),"Components",shared);
+        assert !ItemFilter.matches(Collections.emptySet(),"Bank",shared);
+        rows.add(shared);
+        book.load(rows,Collections.singleton("Components"));
+        assert book.stock.get("a")==3 && book.stock.size()==1;
         book.load(rows,Collections.singleton("Hero"));
         assert book.recipes.stream().filter(e->e.have==0).count()==1;
         assert book.sets.get(0).have==2;

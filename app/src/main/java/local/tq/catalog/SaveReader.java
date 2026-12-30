@@ -46,7 +46,24 @@ final class SaveReader {
         int n=b.getInt();
         if(n<1||n>256)throw new Invalid("Invalid character name");
         String hero=new String(data,b.position(),4*n,"UTF-32LE").replace("\0","");
-        characterDetails.put(CharacterLedger.parse(hero,data));
+        JSONObject character=CharacterLedger.parse(hero,data);
+        characterDetails.put(character);
+        JSONArray attached=new JSONArray();
+        character.put("attached",attached);
+        int anchor=text.indexOf("modifierPoints");
+        if(anchor>=0){
+            int start=text.indexOf("temp",anchor);
+            if(start>=4&&start-anchor<200&&start+56<=data.length){
+                JSONArray base=new JSONArray();
+                for(int i=0;i<5;i++){
+                    int at=start+12*i;
+                    float value=b.getFloat(at+4);
+                    if(b.getInt(at-4)!=4||!text.startsWith("temp",at)||!(value>0&&value<100000))break;
+                    base.put((double)value);
+                }
+                if(base.length()==5)character.put("baseStats",base);
+            }
+        }
         int bag=0;
         Matcher marker=MARKERS.matcher(text);
         while(marker.find()){
@@ -54,7 +71,14 @@ final class SaveReader {
             if(marker.group().equals("tempBool")){bag++;continue;}
             if(marker.group().startsWith("equipment")){bag=0;continue;}
             b.position(marker.start()-4);
+            int before=items.size();
             parseItem(b,hero,bag==0?"Equipped":"Bag "+bag);
+            int end=b.position();
+            if(bag==0&&items.size()>before&&end+37<=data.length&&text.startsWith("end_block",end+4)
+                    &&text.startsWith("itemAttached",end+21)&&b.getInt(end+33)==1){
+                Item it=items.get(before);
+                attached.put(new JSONArray(Arrays.asList(it.ids)).put(it.ids[3].isEmpty()?1:it.first).put(it.ids[5].isEmpty()?1:it.second));
+            }
         }
         characters++;
         return hero;
@@ -71,6 +95,9 @@ final class SaveReader {
         Collections.addAll(wanted,item.ids);items.add(item);
     }
     void parseBank(byte[] data,String hero,int bank)throws Exception{
+        parseStash(data,hero,"Bank "+(bank+1));
+    }
+    void parseStash(byte[] data,String hero,String location)throws Exception{
         String text=new String(data,StandardCharsets.ISO_8859_1);
         ByteBuffer b=ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
         int header=text.indexOf("stashVersion"),countAt=text.indexOf("numItems");
@@ -85,14 +112,17 @@ final class SaveReader {
                 int extra=b.getInt(marker.end());if(extra<0||extra>10000)throw new Invalid("Invalid bank stack");
                 stacks++;expected+=extra+1;
             }else{
-                b.position(marker.start()-4);parseItem(b,hero,"Bank "+(bank+1));seen++;
+                b.position(marker.start()-4);int before=items.size();
+                parseItem(b,hero,location);
+                if(items.size()==before)throw new Invalid("Empty stash record");
+                seen++;
             }
         }
         if(stacks!=groups||seen!=expected||!text.contains("end_block"))throw new Invalid("Incomplete bank save. Previous inventory retained.");
     }
     void read(byte[] dump)throws Exception{
         DataInputStream in=new DataInputStream(new ByteArrayInputStream(dump));
-        String hero=null;int nextBank=-1;
+        String hero=null;int nextBank=-1,nextShared=0;
         for(;;){
             StringBuilder s=new StringBuilder();int c;
             while((c=in.read())!='\n'){
@@ -101,6 +131,7 @@ final class SaveReader {
             }
             String head=s.toString();
             if(head.equals("END")){
+                if(nextBank>=0&&nextShared!=4)throw new Invalid("Incomplete shared stash transfer");
                 if(nextBank>=0&&nextBank!=3)throw new Invalid("Incomplete bank transfer");
                 break;
             }
@@ -109,6 +140,14 @@ final class SaveReader {
             try{n=Integer.parseInt(colon<0?head:head.substring(colon+1));}catch(NumberFormatException e){throw new Invalid("Invalid transfer header");}
             if(n<0||n>8388608||n==0&&(type.equals("C")||type.equals("legacy")))throw new Invalid("Unexpected save length");
             byte[] data=new byte[n];in.readFully(data);
+            if(type.startsWith("S")){
+                if(nextBank!=3||nextShared>=4||!type.equals("S"+nextShared))throw new Invalid("Unexpected shared stash frame");
+                if(n>0)parseStash(data,nextShared==0?"Shared stash":"Components",
+                    nextShared==0?"Transfer":"Page "+nextShared);
+                nextShared++;
+                continue;
+            }
+            if(nextShared!=0)throw new Invalid("Unexpected character after shared stash");
             if(type.equals("legacy")){if(nextBank>=0)throw new Invalid("Unexpected save frame");parse(data);}
             else if(type.equals("C")){
                 if(nextBank>=0&&nextBank!=3)throw new Invalid("Incomplete bank transfer");

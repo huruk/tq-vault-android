@@ -61,6 +61,17 @@ public class SaveReaderTest {
         frame.write("END\n".getBytes());
         SaveReader reader=new SaveReader();
         reader.read(frame.toByteArray());
+        ByteArrayOutputStream full=new ByteArrayOutputStream();
+        full.write(("C:"+data.size()+"\n").getBytes());data.writeTo(full);
+        full.write("B0:0\nB1:0\nB2:0\nS0:0\nS1:0\nS2:0\n".getBytes());
+        try{
+            new SaveReader().read((full.toString("ISO-8859-1")+"END\n").getBytes("ISO-8859-1"));
+            throw new AssertionError("Missing component page accepted");
+        }catch(SaveReader.Invalid expected){}
+        full.write("S3:0\nEND\n".getBytes());
+        SaveReader emptyShared=new SaveReader();
+        emptyShared.read(full.toByteArray());
+        assert emptyShared.characters==1 && emptyShared.items.size()==2;
         Path file=Files.createTempFile("ledger-test",".gz");
         try{
             try(OutputStream out=new GZIPOutputStream(Files.newOutputStream(file))){

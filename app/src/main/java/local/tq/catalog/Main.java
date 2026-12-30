@@ -108,6 +108,48 @@ public class Main extends Activity {
         String label=r.optString(5).equals("ItemArtifactFormula")?"Artifact level ":"Requires level ";
         return label+level+(r.optBoolean(13)?" (est.)":"");
     }
+    final Map<JSONArray,CharSequence> previews=new IdentityHashMap<>();
+
+    void previewGroup(SpannableStringBuilder out,String heading,List<String> values,int color){
+        for(String value:values){
+            if(out.length()>0)out.append("\n");
+            int start=out.length();
+            out.append(heading).append(value);
+            out.setSpan(new android.text.style.BulletSpan(dp(5),color),start,out.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            out.setSpan(new android.text.style.ForegroundColorSpan(color),start,out.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+    }
+
+    CharSequence gearPreview(JSONArray row,boolean includeRequirements){
+        JSONObject sections=row.optJSONObject(8);
+        if(sections==null)return "";
+        List<String> bonuses=new ArrayList<>(),stats=new ArrayList<>(),pets=new ArrayList<>(),
+            effects=new ArrayList<>(),requirements=new ArrayList<>();
+        for(Iterator<String> keys=sections.keys();keys.hasNext();){
+            String section=keys.next();
+            JSONArray lines=sections.optJSONArray(section);
+            for(int i=0;lines!=null&&i<lines.length();i++){
+                String value=lines.optString(i).trim();
+                if(value.isEmpty()||value.startsWith("Requires Level "))continue;
+                if(section.startsWith("Bonus to All Pets"))pets.add(value);
+                else if(section.startsWith("Granted skill effects"))effects.add(value);
+                else if(value.startsWith("Requires ")){
+                    if(includeRequirements)requirements.add(value.substring(9));
+                }else if(value.matches("\\+\\d+ to .*")||value.startsWith("Grants skill"))bonuses.add(value);
+                else stats.add(value);
+            }
+        }
+        SpannableStringBuilder out=new SpannableStringBuilder();
+        previewGroup(out,"",bonuses,gold);
+        previewGroup(out,"",stats,0xffd2e4e4);
+        previewGroup(out,"Pets · ",pets,0xff81ebc7);
+        previewGroup(out,"Skill effect · ",effects,0xffcebafa);
+        previewGroup(out,"Requires · ",requirements,muted);
+        if(out.length()>0)out.setSpan(new android.text.style.AbsoluteSizeSpan(
+            Math.round(12*getResources().getDisplayMetrics().scaledDensity)),0,out.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return new SpannedString(out);
+    }
+
     void details(JSONArray r){
         StringBuilder msg=new StringBuilder(r.optString(1)+"  ·  "+r.optString(2)+"  ×"+r.optInt(3));
         msg.append("\n").append(levelLabel(r));
@@ -121,7 +163,7 @@ public class Main extends Activity {
                 for(int i=0;i<lines.length();i++) msg.append("\n•  ").append(lines.optString(i));
             }
         }else msg.append("\n\nNo indexed stats for this item.");
-        if(counts.get(r.optInt(10))>1){
+        if(counts.getOrDefault(r.optInt(10),0)>1){
             msg.append("\n\n").append(counts.get(r.optInt(10))).append(" copies in selection · same base and affixes\nRolls and sockets may differ.");
             for(JSONArray other:locations.get(r.optInt(10))){
                 msg.append("\n").append(other.optString(1)).append("  ·  ").append(other.optString(2)).append("  ×").append(other.optInt(3));
@@ -283,7 +325,209 @@ public class Main extends Activity {
         if(tab==4&&e.type.equals("character")){showCharacter(e.name);return;}
         new AlertDialog.Builder(this).setTitle(e.name).setMessage(e.info+"\n\n"+e.details).setPositiveButton("Close",null).show();
     }
+    Map<String,int[]> gearRequirements;
+    final Map<String,Attributes> estimates=new HashMap<>();
+    static final String ATTR_NOTE="Estimates use database values. Random rolls and bonuses lost when swapping gear can change what you can equip.";
+    void loadGear(Runnable ready){
+        if(gearRequirements!=null){ready.run();return;}
+        Set<String> ids=new HashSet<>();
+        for(JSONArray r:all)if(Gear.wearable(r))ids.add(r.optString(7));
+        AlertDialog wait=new AlertDialog.Builder(this).setMessage("Reading gear requirements…").show();
+        setup.execute(()->{
+            try{
+                InstalledGame game=new InstalledGame(this);
+                List<String> files=new ArrayList<>();
+                if(game.app.splitSourceDirs!=null)Collections.addAll(files,game.app.splitSourceDirs);
+                files.add(game.app.sourceDir);
+                Map<String,Attributes> calculated=new HashMap<>();
+                Map<String,int[]> result=Gear.load(files,ids,book.data.optJSONArray("characters"),calculated);
+                runOnUiThread(()->{
+                    if(isDestroyed())return;
+                    gearRequirements=result;
+                    estimates.putAll(calculated);
+                    if(wait.isShowing()){wait.dismiss();ready.run();}
+                });
+            }catch(Exception ex){
+                runOnUiThread(()->{
+                    if(isDestroyed())return;
+                    if(wait.isShowing()){wait.dismiss();ready.run();}
+                    Toast.makeText(this,"Could not read gear requirements. Check the game installation.",Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+    void gearOptions(JSONObject hero){
+        String name=hero.optString("name");
+        int level=hero.optInt("level");
+        if(level<1){Toast.makeText(this,"Sync to load character level",Toast.LENGTH_LONG).show();return;}
+        String key="gear."+name+".";
+        android.content.SharedPreferences prefs=getPreferences(0);
+        LinearLayout panel=new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(18),dp(8),dp(18),dp(12));
+        RadioGroup modes=new RadioGroup(this);
+        for(String mode:new String[]{"Ready now","Next upgrades","Build focused"}){
+            RadioButton button=new RadioButton(this);
+            button.setId(View.generateViewId());button.setText(mode);modes.addView(button);
+        }
+        panel.addView(modes);
+        panel.addView(labelText("Required level",gold));
+        LinearLayout range=new LinearLayout(this);
+        EditText low=levelInput("Any minimum",0),high=levelInput("Maximum",0);
+        range.addView(low,new LinearLayout.LayoutParams(0,-2,1));
+        range.addView(high,new LinearLayout.LayoutParams(0,-2,1));panel.addView(range);
+        TextView note=labelText("",muted);panel.addView(note);
+        modes.setOnCheckedChangeListener((g,id)->{
+            int mode=g.indexOfChild(g.findViewById(id));
+            low.setText(mode==1?""+(level+1):level>5?""+(level-5):"");
+            high.setText(""+(mode==1?level+5:level));
+            note.setText(mode==2?"Looks for bonuses to your masteries, their skills or all skills.":"Clear the minimum to include gear with no listed level.");
+        });
+        modes.check(modes.getChildAt(0).getId());
+        Set<String> gearTypes=new LinkedHashSet<>(Arrays.asList(Gear.TYPES));
+        LinearLayout choices=new LinearLayout(this);
+        choices.setOrientation(LinearLayout.VERTICAL);
+        CheckBox allGear=new CheckBox(this);
+        allGear.setText("All gear");
+        allGear.setChecked(true);
+        List<CheckBox> boxes=new ArrayList<>();
+        LinearLayout line=new LinearLayout(this);
+        choices.addView(line);
+        line.addView(allGear,new LinearLayout.LayoutParams(0,dp(48),1));
+        for(String option:Gear.TYPES){
+            if(line.getChildCount()==2){
+                line=new LinearLayout(this);
+                choices.addView(line);
+            }
+            CheckBox box=new CheckBox(this);
+            box.setText(option);
+            box.setChecked(true);
+            boxes.add(box);
+            box.setOnCheckedChangeListener((button,on)->{
+                if(on)gearTypes.add(option);else gearTypes.remove(option);
+                allGear.setChecked(gearTypes.size()==Gear.TYPES.length);
+                allGear.setError(null);
+            });
+            line.addView(box,new LinearLayout.LayoutParams(0,dp(48),1));
+        }
+        allGear.setOnClickListener(v->{
+            boolean select=allGear.isChecked();
+            for(CheckBox box:boxes)box.setChecked(select);
+        });
+        panel.addView(choices);
+        EditText query=new EditText(this);query.setSingleLine();query.setHint("Name, rarity, stat or skill");panel.addView(query);
+        Attributes estimate=estimates.get(name);
+        panel.addView(labelText(estimate==null?"Current attributes":"Estimated attributes",gold));
+        panel.addView(labelText("Edit to override. Clear a field to skip its check for this search.",muted));
+        LinearLayout inputs=new LinearLayout(this);
+        EditText[] stats=new EditText[3];
+        for(int i=0;i<3;i++){
+            String attr=Gear.ATTR[i];
+            LinearLayout col=new LinearLayout(this);col.setOrientation(LinearLayout.VERTICAL);
+            col.addView(labelText(attr,muted));
+            stats[i]=levelInput(attr,prefs.getInt(key+attr,estimate==null?0:estimate.total(i)));
+            stats[i].setFilters(new InputFilter[]{new InputFilter.LengthFilter(4)});
+            col.addView(stats[i]);inputs.addView(col,new LinearLayout.LayoutParams(0,-2,1));
+        }
+        panel.addView(inputs);
+        if(estimate!=null){
+            Button reset=new Button(this);reset.setText("Use calculated values");reset.setAllCaps(false);
+            reset.setOnClickListener(v->{
+                for(int i=0;i<3;i++)stats[i].setText(""+estimate.total(i));
+            });
+            panel.addView(reset);
+            panel.addView(labelText(ATTR_NOTE,muted));
+        }
+        CheckBox banks=new CheckBox(this),worn=new CheckBox(this);
+        banks.setText("Include character banks");banks.setChecked(true);
+        worn.setText("Include gear worn by other characters");
+        CheckBox shared=new CheckBox(this);
+        shared.setText("Include shared stash");shared.setChecked(true);
+        panel.addView(banks);panel.addView(shared);panel.addView(worn);
+        ScrollView scroll=new ScrollView(this);scroll.addView(panel);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(name+" · Level "+level)
+            .setView(scroll).setNegativeButton("Close",null).setPositiveButton("Find gear",null).show();
+        dialog.getButton(-1).setOnClickListener(v->{
+            if(gearTypes.isEmpty()){
+                allGear.setError("Choose at least one gear type");
+                scroll.smoothScrollTo(0,choices.getTop());
+                Toast.makeText(this,"Choose at least one gear type",Toast.LENGTH_SHORT).show();
+                return;
+            }
+            int min=readLevel(low),max=readLevel(high);
+            if(max<1||min>max){high.setError("Enter a maximum at or above the minimum");return;}
+            int[] totals=new int[3];int checked=0;
+            android.content.SharedPreferences.Editor editor=prefs.edit();
+            for(int i=0;i<3;i++){
+                totals[i]=readLevel(stats[i]);if(totals[i]>0)checked++;
+                String pref=key+Gear.ATTR[i];
+                if(totals[i]==0||estimate!=null&&totals[i]==estimate.total(i))editor.remove(pref);
+                else editor.putInt(pref,totals[i]);
+            }
+            editor.apply();
+            Set<String> targets=new HashSet<>();
+            JSONArray masteries=hero.optJSONArray("masteries");
+            JSONObject trees=book.data.optJSONObject("skillTrees");
+            for(int i=0;masteries!=null&&i<masteries.length();i++){
+                String m=masteries.optString(i);
+                targets.add(m.toLowerCase(Locale.ROOT)+" mastery");
+                JSONArray nodes=trees==null?null:trees.optJSONArray(m);
+                for(int j=0;nodes!=null&&j<nodes.length();j++)
+                    targets.add(nodes.optJSONObject(j).optString("name").toLowerCase(Locale.ROOT));
+            }
+            List<JSONArray> results=new ArrayList<>();
+            boolean focused=modes.getCheckedRadioButtonId()==modes.getChildAt(2).getId();
+            String[] words=query.getText().toString().trim().toLowerCase(Locale.ROOT).split("\\s+");
+            outer:for(JSONArray r:all){
+                if(!Gear.wearable(r)||levels.get(r)<min||levels.get(r)>max)continue;
+                if(!gearTypes.contains(ItemFilter.type(r.optString(5))))continue;
+                if(r.optString(2).equals("Transfer")&&!shared.isChecked())continue;
+                if(r.optString(2).startsWith("Bank")&&!banks.isChecked())continue;
+                if(r.optString(2).equals("Equipped")&&(name.equals(r.optString(1))||!worn.isChecked()))continue;
+                if(focused&&!Gear.relevant(index.get(r)[3],targets))continue;
+                for(String word:words)if(!index.get(r)[0].contains(word))continue outer;
+                int[] req=gearRequirements.get(r.optString(7));
+                if(req==null?checked>0:!Gear.fits(req,totals))continue;
+                results.add(r);
+            }
+            results.sort(Comparator.comparingInt((JSONArray r)->levels.get(r)).reversed());
+            LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
+            TextView status=labelText("Level "+min+"–"+max+" · "+checked+"/3 attributes checked\nRandom rolls, requirement reductions and lost gear bonuses can affect eligibility.",muted);
+            status.setPadding(dp(16),dp(6),dp(16),dp(10));content.addView(status);
+            ListView list=new ListView(this);
+            list.setAdapter(new BaseAdapter(){
+                public int getCount(){return results.size();}
+                public JSONArray getItem(int i){return results.get(i);}
+                public long getItemId(int i){return i;}
+                public View getView(int i,View old,ViewGroup parent){
+                    JSONArray r=getItem(i);
+                    TextView line=old==null?label(15,0xffe5f5ee):(TextView)old;
+                    line.setPadding(dp(16),dp(10),dp(12),dp(10));
+                    line.setBackgroundColor(i%2==0?0xff12282d:0xff102329);
+                    StringBuilder text=new StringBuilder(r.optString(0)).append("\n").append(levelLabel(r));
+                    int[] req=gearRequirements.get(r.optString(7));
+                    if(req==null)text.append(" · Unknown stats");
+                    else for(int j=0;j<3;j++)if(req[j]!=0)text.append(" · ").append(Gear.ATTR[j],0,3).append(" ").append(req[j]<0?"?":req[j]);
+                    text.append("\n").append(r.optString(1)).append(" · ").append(r.optString(2)).append(" · ").append(r.optString(4));
+                    SpannableStringBuilder result=new SpannableStringBuilder(text);
+                    CharSequence preview=gearPreview(r,false);
+                    if(preview.length()>0)result.append("\n").append(preview);
+                    line.setText(result);return line;
+                }
+            });
+            list.setOnItemClickListener((a,b,i,id)->details(results.get(i)));
+            content.addView(list);
+            new AlertDialog.Builder(this).setTitle(name+" · "+results.size()+" matches").setView(content)
+                .setPositiveButton("Edit filters",null).setNegativeButton("Done",(a,b)->dialog.dismiss()).show();
+        });
+    }
+    TextView labelText(String text,int color){
+        TextView view=label(14,color);view.setText(text);return view;
+    }
     void showCharacter(String name){
+        loadGear(()->characterPanel(name));
+    }
+    void characterPanel(String name){
         JSONArray chars=book.data.optJSONArray("characters"); JSONObject c=null;
         for(int i=0;chars!=null&&i<chars.length();i++){
             JSONObject candidate=chars.optJSONObject(i);
@@ -292,6 +536,43 @@ public class Main extends Activity {
         if(c==null)return;
         LinearLayout body=new LinearLayout(this); body.setOrientation(LinearLayout.VERTICAL); body.setPadding(dp(16),dp(8),dp(16),dp(12));
         TextView heading=label(16,gold); heading.setText("Level "+(c.optInt("level")>0?c.optInt("level"):"?"));body.addView(heading);
+        Attributes estimate=estimates.get(name);
+        if(estimate!=null){
+            TextView stats=labelText(estimate.summary()+"   ?   Details",0xff81ebc7);
+            stats.setPadding(0,dp(12),0,dp(12));
+            stats.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Estimated attributes")
+                .setMessage(estimate.breakdown()+"\n\n"+ATTR_NOTE).setPositiveButton("Close",null).show());
+            body.addView(stats);
+            body.addView(labelText(ATTR_NOTE,muted));
+        }else body.addView(labelText("Sync to load character attributes.",muted));
+        JSONArray chosen=c.optJSONArray("masteries");
+        List<String> names=new ArrayList<>();
+        for(int i=0;chosen!=null&&i<chosen.length();i++)names.add(chosen.optString(i));
+        heading.append(" ? "+(names.isEmpty()?"No mastery selected":String.join(" + ",names)));
+        JSONObject hero=c;
+        LinearLayout actions=new LinearLayout(this);
+        actions.setPadding(0,dp(14),0,0);
+        Button gear=new Button(this), mastery=new Button(this);
+        gear.setAllCaps(false);
+        gear.setText("Find gear");
+        gear.setOnClickListener(v->loadGear(()->{
+            if(gearRequirements!=null)gearOptions(hero);
+        }));
+        mastery.setAllCaps(false);
+        mastery.setText("View mastery");
+        mastery.setEnabled(!names.isEmpty());
+        mastery.setOnClickListener(v->showMasteries(hero));
+        actions.addView(gear,new LinearLayout.LayoutParams(0,-2,1));
+        actions.addView(mastery,new LinearLayout.LayoutParams(0,-2,1));
+        body.addView(actions);
+        ScrollView scroll=new ScrollView(this);
+        scroll.addView(body);
+        new AlertDialog.Builder(this).setTitle(name).setView(scroll).setPositiveButton("Close",null).show();
+    }
+    void showMasteries(JSONObject c){
+        LinearLayout body=new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(16),dp(8),dp(16),dp(12));
         JSONArray mastery=c.optJSONArray("masteries");JSONObject skills=c.optJSONObject("skills"),trees=book.data.optJSONObject("skillTrees");
         if(skills==null||trees==null){TextView hint=label(15,muted);hint.setText("Sync inventory to load mastery trees.");body.addView(hint);}
         else if(mastery==null||mastery.length()==0){TextView hint=label(15,muted);hint.setText("No mastery selected yet.");body.addView(hint);}
@@ -336,11 +617,12 @@ public class Main extends Activity {
             }
             horizontal.addView(grid,new HorizontalScrollView.LayoutParams(dp((lastColumn+1)*96),dp((lastRow+1)*100)));
             body.addView(horizontal);
-            TextView note=label(12,muted);note.setText("Green: taken   ?   Grey: not taken\nSwipe sideways to see the full tree");body.addView(note);
+            TextView note=label(12,muted);note.setText("Green for taken skills ? Grey for untaken skills\nSwipe sideways to see the full tree");body.addView(note);
 
         }
         ScrollView scroll=new ScrollView(this);scroll.addView(body);
-        new AlertDialog.Builder(this).setTitle(name).setView(scroll).setPositiveButton("Close",null).show();
+        new AlertDialog.Builder(this).setTitle(c.optString("name")+" ? Masteries")
+            .setView(scroll).setPositiveButton("Back",null).show();
     }
     class LibraryRows extends BaseAdapter {
         public int getCount(){return matches.size();}
@@ -394,9 +676,9 @@ public class Main extends Activity {
         }
         badges.clear();
         locations.forEach((id,rows)->badges.put(id,ItemFilter.badge(rows)));
-        String name=selected.equals(heroes)?"All characters":
+        String name=selected.equals(heroes)?"All sources":
             selected.equals(storage)?"Storage ("+selected.size()+")":
-            selected.size()==1?selected.iterator().next():selected.size()+" characters";
+            selected.size()==1?selected.iterator().next():selected.size()+" sources";
         owner.setText(name+"  ▾");
         refresh();
     }
@@ -427,7 +709,7 @@ public class Main extends Activity {
         Runnable status=()->{
             int n=0;
             for(boolean on:checked)if(on)n++;
-            title.setText("Characters  ·  "+n+" of "+names.length);
+            title.setText("Sources  ·  "+n+" of "+names.length);
             picker.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(n>0);
         };
         for(String option:new String[]{"All","Storage","Clear"}){
@@ -625,7 +907,7 @@ public class Main extends Activity {
             return;
         }
         TextView date=label(13,muted);
-        date.setText(heroes.size()+" characters   ·   "+android.text.format.DateFormat.format("MMM d, h:mm a",file.lastModified()));
+        date.setText((book.data.optJSONArray("characters")==null?heroes.size():book.data.optJSONArray("characters").length())+" characters   ·   "+android.text.format.DateFormat.format("MMM d, h:mm a",file.lastModified()));
         date.setTextSize(11);
         date.setGravity(Gravity.END);
         mast.addView(date,new LinearLayout.LayoutParams(0,-2,1));
@@ -724,7 +1006,7 @@ public class Main extends Activity {
         tools.addView(statButton,new LinearLayout.LayoutParams(dp(91),dp(48)));
         TextView where=label(14,gold);
         where.setGravity(Gravity.CENTER);
-        String[] places={"Anywhere","Equipped","Bags","Bank"};
+        String[] places={"Anywhere","Equipped","Bags","Bank","Shared stash","Components"};
         location=getPreferences(0).getString("location","Anywhere");
         where.setText(location+"  ▾");
         where.setOnClickListener(v->new AlertDialog.Builder(this).setItems(places,(d,i)->{
@@ -733,7 +1015,7 @@ public class Main extends Activity {
             where.setText(location+"  ▾");
             refresh();
         }).show());
-        tools.addView(where,new LinearLayout.LayoutParams(dp(105),dp(48)));
+        tools.addView(where,new LinearLayout.LayoutParams(dp(124),dp(48)));
         page.addView(tools);
         summary=label(14,muted);
         LinearLayout results=new LinearLayout(this);
@@ -812,6 +1094,9 @@ public class Main extends Activity {
                 TextView badge=label(13,0xff81ebc7);
                 badge.setPadding(dp(4),0,dp(4),dp(4));
                 body.addView(badge);
+                TextView preview=label(13,muted);
+                preview.setPadding(dp(4),dp(3),dp(4),dp(3));
+                body.addView(preview);
             }
             row.setBackgroundColor(i%2==0?0xff12282d:0xff102329);
             row.setPadding(dp(6),dp(6),dp(6),dp(6));
@@ -822,7 +1107,12 @@ public class Main extends Activity {
             String quality=r.optString(4), relic=r.optString(6);
             name.setTextColor(quality.equals("Legendary")?0xffdfadff:quality.equals("Epic")?0xff87cbff:quality.equals("Rare")?0xff97dfa2:0xfff3efe5);
             name.setText(r.optString(0)+(r.optInt(3)>1?"   ×"+r.optInt(3):""));
-            String bonus=index.get(r)[3];
+            boolean gear=Gear.wearable(r);
+            TextView preview=(TextView)body.getChildAt(3);
+            CharSequence stats=gear?previews.computeIfAbsent(r,key->gearPreview(key,true)):"";
+            preview.setText(stats);
+            preview.setVisibility(stats.length()==0?View.GONE:View.VISIBLE);
+            String bonus=gear?"":index.get(r)[3];
             String extra=bonus.isEmpty()?"":"\n"+bonus;
             TextView badge=(TextView)body.getChildAt(2);
             String duplicate=badges.get(r.optInt(10));

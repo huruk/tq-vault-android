@@ -37,6 +37,8 @@ The selection persists across launches and USB refreshes. The Storage preset aut
 
 Open Characters to see each imported character, their level, and chosen masteries. Use the view selector to see all mastery pairs, played pairs, or pairs you have yet to try. The tracker currently includes the eleven masteries in the tested game edition. Sync after upgrading to load character details.
 
+Tap a character to see estimated attributes and open Find gear. Details breaks down base values, masteries, permanent passive bonuses, attached gear and percentage modifiers. Estimates omit temporary effects and individual random rolls. Swapping gear can remove bonuses. Enter in-game totals to override the estimates, or choose Use calculated values and run the search to clear overrides. Sync once after upgrading to populate the new fields.
+
 ## Search and details
 
 Tap Search all to choose Stats or Skill bonuses. All words must appear somewhere in the selected fields. Try fire resistance, +2, Brimstone or All Skills. Leaving Skill bonuses empty shows all indexed skill, mastery and universal bonuses. Named searches only match explicit mentions. Search all also includes internal record paths and classes.
@@ -45,7 +47,7 @@ Select Pet bonuses to list gear with Bonus to All Pets. Search all accepts pet d
 
 Tap a row for stats by source. Custom icons represent item types. Database values are indicative. Random rolls, set effects, some triggered effects and final character totals are outside the index. Unmapped fields may use technical labels.
 
-Tap All items to mix types and rarities. Clear the selection and check Relics, Potions and Epic to see all three together. Anywhere includes bags, equipped items, and character banks. The location filter can narrow results to Bank, Bags, or Equipped. Banks are numbered to match their save files. Shared transfer and relic storage are not included. These choices persist across launches.
+Tap All items to mix types and rarities. Clear the selection and check Relics, Potions and Epic to see all three together. Anywhere includes bags, equipped items, and character banks. The location filter can narrow results to Bank, Bags, or Equipped. Banks are numbered to match their save files. Shared stash and Components include the transfer storage and three component pages. Choose All sources to include them in crafting and duplicate counts. Storage selects only storage characters. These choices persist across launches.
 
 A green line shows the total quantity and distinct character count when multiple selected characters hold the same base item with the same prefix and suffix. Rolls and sockets can differ. Copies on just one character do not trigger this label. Tap a row for all locations in your character selection, including those outside the current search and item filters.
 
@@ -76,6 +78,6 @@ This build targets ARM64 and uses LibADB Android 3.1.1 with Conscrypt, Bouncy Ca
 3. Tap Pair device with pairing code. Keep that popup open, type the six digits in Ledger and tap Pair & sync. Do not share the code.
 4. For future refreshes, tap Sync and then Sync inventory. The app detects local pairing and connection services separately using Android NSD. If discovery is unavailable, use Manual ports. The pairing port comes from the temporary popup. The sync port comes from the main Wireless debugging screen. They can change.
 
-The pairing identity is held in Android Keystore. The updated build creates a new signing identity, so pair again if upgrading from the first wireless prototype. Opening Sync runs a loopback mutual TLS 1.3 check with the app certificate to distinguish signing errors from Android pairing failures. Passing this check does not imply that Android has accepted a pairing. Pairing grants broad ADB access. This debug build only targets 127.0.0.1 and issues a fixed read of live Player.chr files. It does not edit the game. Disable Wireless debugging after use. To revoke pairing, choose TitanLedger under Paired devices and tap Forget. See https://developer.android.com/tools/adb.
+The pairing identity is held in Android Keystore. The updated build creates a new signing identity, so pair again if upgrading from the first wireless prototype. Opening Sync runs a loopback mutual TLS 1.3 check with the app certificate to distinguish signing errors from Android pairing failures. Passing this check does not imply that Android has accepted a pairing. Pairing grants broad ADB access. This debug build only targets 127.0.0.1 and issues a fixed read of live character and stash files. It does not edit the game. Disable Wireless debugging after use. To revoke pairing, choose TitanLedger under Paired devices and tap Forget. See https://developer.android.com/tools/adb.
 
 The phone builds a new item list and replaces the previous snapshot atomically after validation. The local catalog is reused while the game version is unchanged. If pairing or connection fails, USB sync remains available.

@@ -24,6 +24,19 @@ public class LedgerTest {
         assert CharacterLedger.mastery("Records/XPack4/Skills/Neidan/neidanmastery.dbr").equals("Neidan");
         assert CharacterLedger.mastery("Records/Skills/Stealth/Poison.dbr").isEmpty();
     }
+    @org.junit.Test
+    public void equipmentTypes() throws Exception {
+        assert ItemFilter.type("WeaponMelee_Sword").equals("Weapons");
+        assert ItemFilter.type("WeaponArmor_Shield").equals("Armor");
+        assert ItemFilter.type("ArmorProtective_Head").equals("Armor");
+        assert ItemFilter.type("ArmorJewelry_Ring").equals("Rings");
+        assert ItemFilter.type("ArmorJewelry_Amulet").equals("Amulets");
+        assert ItemFilter.type("ItemEquipment").equals("Other equipment");
+        Set<String> picks=new HashSet<>(Arrays.asList("Rings","Weapons"));
+        assert ItemFilter.matches(picks,"Anywhere",row("ring",1,1).put(5,"ArmorJewelry_Ring"));
+        assert ItemFilter.matches(picks,"Anywhere",row("sword",1,1).put(5,"WeaponMelee_Sword"));
+        assert !ItemFilter.matches(picks,"Anywhere",row("shield",1,1).put(5,"WeaponArmor_Shield"));
+    }
     static JSONArray row(String id,int n,int level) throws JSONException {
         return new JSONArray().put("Item").put("Hero").put("Bag 1").put(n)
             .put(7,id).put(12,level);

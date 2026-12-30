@@ -670,6 +670,8 @@ public class Main extends Activity {
         category=label(16,gold);
         owner.setText("All characters  ▾");
         itemChoices.addAll(getPreferences(0).getStringSet("itemChoices",Collections.emptySet()));
+        // Preserve the old Equipment selection when upgrading to individual types.
+        if(itemChoices.remove("Equipment"))Collections.addAll(itemChoices,ItemFilter.EQUIPMENT);
         category.setText(ItemFilter.label(itemChoices)+"  ▾");
         for(String name:heroes)if(name.toLowerCase(Locale.ROOT).startsWith("storage"))storage.add(name);
         switch(getPreferences(0).getString("preset","all")){
@@ -722,7 +724,7 @@ public class Main extends Activity {
         tools.addView(statButton,new LinearLayout.LayoutParams(dp(91),dp(48)));
         TextView where=label(14,gold);
         where.setGravity(Gravity.CENTER);
-        String[] places={"Anywhere","Equipped","Bags"};
+        String[] places={"Anywhere","Equipped","Bags","Bank"};
         location=getPreferences(0).getString("location","Anywhere");
         where.setText(location+"  ▾");
         where.setOnClickListener(v->new AlertDialog.Builder(this).setItems(places,(d,i)->{

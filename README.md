@@ -45,7 +45,7 @@ Select Pet bonuses to list gear with Bonus to All Pets. Search all accepts pet d
 
 Tap a row for stats by source. Custom icons represent item types. Database values are indicative. Random rolls, set effects, some triggered effects and final character totals are outside the index. Unmapped fields may use technical labels.
 
-Tap All items to mix types and rarities. Clear the selection and check Relics, Potions and Epic to see all three together. Anywhere limits the results to bags or equipped items when changed. These choices persist across launches.
+Tap All items to mix types and rarities. Clear the selection and check Relics, Potions and Epic to see all three together. Anywhere includes bags, equipped items, and character banks. The location filter can narrow results to Bank, Bags, or Equipped. Banks are numbered to match their save files. Shared transfer and relic storage are not included. These choices persist across launches.
 
 A green line shows the total quantity and distinct character count when multiple selected characters hold the same base item with the same prefix and suffix. Rolls and sockets can differ. Copies on just one character do not trigger this label. Tap a row for all locations in your character selection, including those outside the current search and item filters.
 

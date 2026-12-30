@@ -100,7 +100,9 @@ public class Wireless extends Activity {
         byte[] transfer()throws Exception{
             // A single fixed, binary-safe read. No input from the user enters the shell.
             String cmd="exec:cd "+ROOT+" || exit 1; for f in */Player.chr; do "+
-                "test -f \"$f\" || exit 2; stat -c %s \"$f\" || exit 3; cat \"$f\" || exit 4; done; echo END";
+                "test -f \"$f\" || exit 2; printf C:; stat -c %s \"$f\" || exit 3; cat \"$f\" || exit 4; "+
+                "dir=${f%/Player.chr}; for i in 0 1 2; do b=\"$dir/${i}winsys.dxg\"; printf B%s: \"$i\"; "+
+                "if test -f \"$b\"; then stat -c %s \"$b\" || exit 5; cat \"$b\" || exit 6; else echo 0; fi; done; done; echo END";
             try(AdbStream stream=openStream(cmd)){
                 InputStream in=stream.openInputStream();
                 ByteArrayOutputStream out=new ByteArrayOutputStream();
@@ -122,14 +124,16 @@ public class Wireless extends Activity {
                         }
                         char c=(char)buf[i++];
                         if(c!='\n'){
-                            if(header.length()>10)throw new IOException("Invalid frame header");
+                            if(header.length()>16)throw new IOException("Invalid frame header");
                             header.append(c);
                         }else{
                             if(header.toString().equals("END")){
                                 android.util.Log.i("LedgerSync","Transfer complete: "+out.size()+" bytes");
                                 return out.toByteArray();
                             }
-                            remaining=Integer.parseInt(header.toString());
+                            String frame=header.toString();int colon=frame.indexOf(':');
+                            remaining=Integer.parseInt(colon<0?frame:frame.substring(colon+1));
+                            if(remaining<0||remaining>8388608)throw new IOException("Invalid frame length");
                             header.setLength(0);
                         }
                     }

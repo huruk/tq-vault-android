@@ -36,7 +36,7 @@ final class SaveReader {
     final Map<String,JSONArray> records=new HashMap<>();
     int characters=0;
     final JSONArray characterDetails=new JSONArray();
-    void parse(byte[] data)throws Exception{
+    String parse(byte[] data)throws Exception{
         String text=new String(data,StandardCharsets.ISO_8859_1);
         ByteBuffer b=ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
         int pos=text.indexOf("myPlayerName");
@@ -54,37 +54,74 @@ final class SaveReader {
             if(marker.group().equals("tempBool")){bag++;continue;}
             if(marker.group().startsWith("equipment")){bag=0;continue;}
             b.position(marker.start()-4);
-            Item item=new Item();
-            item.hero=hero;item.bag=bag==0?"Equipped":"Bag "+bag;
-            item.ids[0]=id(b,"baseName");
-            if(item.ids[0].isEmpty())continue;
-            item.ids[1]=id(b,"prefixName");item.ids[2]=id(b,"suffixName");
-            item.ids[3]=id(b,"relicName");item.ids[4]=id(b,"relicBonus");
-            expect(b,"seed");b.getInt();expect(b,"var1");item.first=Math.max(1,b.getInt());
-            item.ids[5]=id(b,"relicName2");item.ids[6]=id(b,"relicBonus2");
-            expect(b,"var2");item.second=Math.max(1,b.getInt());
-            Collections.addAll(wanted,item.ids);
-            items.add(item);
+            parseItem(b,hero,bag==0?"Equipped":"Bag "+bag);
         }
         characters++;
+        return hero;
+    }
+    void parseItem(ByteBuffer b,String hero,String location)throws Exception{
+        Item item=new Item();item.hero=hero;item.bag=location;
+        item.ids[0]=id(b,"baseName");
+        if(item.ids[0].isEmpty())return;
+        item.ids[1]=id(b,"prefixName");item.ids[2]=id(b,"suffixName");
+        item.ids[3]=id(b,"relicName");item.ids[4]=id(b,"relicBonus");
+        expect(b,"seed");b.getInt();expect(b,"var1");item.first=Math.max(1,b.getInt());
+        item.ids[5]=id(b,"relicName2");item.ids[6]=id(b,"relicBonus2");
+        expect(b,"var2");item.second=Math.max(1,b.getInt());
+        Collections.addAll(wanted,item.ids);items.add(item);
+    }
+    void parseBank(byte[] data,String hero,int bank)throws Exception{
+        String text=new String(data,StandardCharsets.ISO_8859_1);
+        ByteBuffer b=ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+        int header=text.indexOf("stashVersion"),countAt=text.indexOf("numItems");
+        if(header<4||countAt<4||b.getInt(header-4)!=12||b.getInt(countAt-4)!=8||countAt+12>data.length||!text.contains("sackHeight"))
+            throw new Invalid("Invalid bank save. Previous inventory retained.");
+        int groups=b.getInt(countAt+8);if(groups<0||groups>100000)throw new Invalid("Invalid bank item count");
+        Matcher marker=Pattern.compile("stackCount|baseName").matcher(text);int stacks=0,expected=0,seen=0;
+        while(marker.find()){
+            if(marker.start()<4||b.getInt(marker.start()-4)!=marker.group().length())continue;
+            if(marker.group().equals("stackCount")){
+                if(marker.end()+4>data.length)throw new Invalid("Incomplete bank stack");
+                int extra=b.getInt(marker.end());if(extra<0||extra>10000)throw new Invalid("Invalid bank stack");
+                stacks++;expected+=extra+1;
+            }else{
+                b.position(marker.start()-4);parseItem(b,hero,"Bank "+(bank+1));seen++;
+            }
+        }
+        if(stacks!=groups||seen!=expected||!text.contains("end_block"))throw new Invalid("Incomplete bank save. Previous inventory retained.");
     }
     void read(byte[] dump)throws Exception{
         DataInputStream in=new DataInputStream(new ByteArrayInputStream(dump));
+        String hero=null;int nextBank=-1;
         for(;;){
-            StringBuilder s=new StringBuilder();
-            int c;
+            StringBuilder s=new StringBuilder();int c;
             while((c=in.read())!='\n'){
-                if(c<0||s.length()>10)throw new Invalid("Incomplete transfer. Save and exit the game first.");
+                if(c<0||s.length()>16)throw new Invalid("Incomplete transfer. Save and exit the game first.");
                 s.append((char)c);
             }
-            if(s.toString().equals("END"))break;
-            int n=Integer.parseInt(s.toString());
-            if(n<1||n>8388608)throw new Invalid("Unexpected save length");
+            String head=s.toString();
+            if(head.equals("END")){
+                if(nextBank>=0&&nextBank!=3)throw new Invalid("Incomplete bank transfer");
+                break;
+            }
+            int colon=head.indexOf(':');String type=colon<0?"legacy":head.substring(0,colon);
+            int n;
+            try{n=Integer.parseInt(colon<0?head:head.substring(colon+1));}catch(NumberFormatException e){throw new Invalid("Invalid transfer header");}
+            if(n<0||n>8388608||n==0&&(type.equals("C")||type.equals("legacy")))throw new Invalid("Unexpected save length");
             byte[] data=new byte[n];in.readFully(data);
-            parse(data);
+            if(type.equals("legacy")){if(nextBank>=0)throw new Invalid("Unexpected save frame");parse(data);}
+            else if(type.equals("C")){
+                if(nextBank>=0&&nextBank!=3)throw new Invalid("Incomplete bank transfer");
+                hero=parse(data);nextBank=0;
+            }else if(type.equals("B0")||type.equals("B1")||type.equals("B2")){
+                int slot=type.charAt(1)-'0';
+                if(hero==null||slot!=nextBank)throw new Invalid("Unexpected bank frame");
+                if(n>0)parseBank(data,hero,slot);nextBank++;
+            }else throw new Invalid("Unknown save frame");
         }
         if(items.isEmpty()||in.available()!=0)throw new Invalid("No valid inventory received");
     }
+
     JSONArray build(File cache)throws Exception{
         if(!cache.exists())throw new Invalid("Reopen Ledger to initialize the game database.");
         try(BufferedReader in=new BufferedReader(new InputStreamReader(new GZIPInputStream(new FileInputStream(cache)),"UTF-8"))){

@@ -66,12 +66,25 @@ def records(data, wanted, include_items=True):
             p += 8+4*num
         yield name,fields
 
-def inventory(data):
-    start = data.index(b"myPlayerName")+12
-    hero = data[start+4:start+4+4*uint(data,start)].decode("utf-32-le").strip("\0")
+def inventory(data,hero=None,bank=None):
+    if bank is None:
+        start = data.index(b"myPlayerName")+12
+        hero = data[start+4:start+4+4*uint(data,start)].decode("utf-32-le").strip("\0")
+    elif not hero:
+        raise ValueError("A bank must belong to a character")
     bag = 0
     rows = []
-    for m in re.finditer(rb"tempBool|equipmentCtrlIOStreamVersion|baseName",data):
+    if bank is not None:
+        def keyed_int(key):
+            for m in re.finditer(re.escape(key),data):
+                if m.start()>=4 and uint(data,m.start()-4)==len(key) and m.end()+4<=len(data):
+                    yield uint(data,m.end())
+        groups=list(keyed_int(b"numItems")); stacks=list(keyed_int(b"stackCount"))
+        if not groups or len(groups)!=1 or groups[0]!=len(stacks) or any(n>10000 for n in stacks) or b"stashVersion" not in data or b"sackHeight" not in data or b"end_block" not in data:
+            raise ValueError("Invalid bank save. Previous inventory retained.")
+        expected=sum(n+1 for n in stacks)
+    pattern=rb"baseName" if bank is not None else rb"tempBool|equipmentCtrlIOStreamVersion|baseName"
+    for m in re.finditer(pattern,data):
         if uint(data,m.start()-4)!=len(m[0]):
             continue
         if m[0]==b"tempBool":
@@ -101,7 +114,10 @@ def inventory(data):
                     val,p = string(data,p)
                     extra[("relicBonus","relicName2","relicBonus2").index(field)]=val.lower()
             ids.extend(extra)
-            rows.append([hero, "Equipped" if not bag else "Bag "+str(bag), *[x.replace("/", chr(92)) for x in ids],*levels])
+            place="Bank "+str(bank+1) if bank is not None else ("Equipped" if not bag else "Bag "+str(bag))
+            rows.append([hero, place, *[x.replace("/", chr(92)) for x in ids],*levels])
+    if bank is not None and len(rows)!=expected:
+        raise ValueError("Incomplete bank save. Previous inventory retained.")
     return rows
 
 def character_info(data):
@@ -136,10 +152,17 @@ if __name__=="__main__":
     files = adb("shell", "ls "+ROOT+"/*/Player.chr").decode().splitlines()
     rows = []
     characters = []
+    bank_files=set(adb("shell","find "+ROOT+" -maxdepth 2 -name '*winsys.dxg' -type f").decode().splitlines())
     for path in files:
         save=adb("exec-out","cat",path)
         rows.extend(inventory(save))
-        characters.append(character_info(save))
+        character=character_info(save)
+        characters.append(character)
+        folder=path.rsplit("/",1)[0]
+        for slot in range(3):
+            bank_path=folder+"/"+str(slot)+"winsys.dxg"
+            if bank_path in bank_files:
+                rows.extend(inventory(adb("exec-out","cat",bank_path),character["name"],slot))
     print(len(files),len(rows),Counter(r[0] for r in rows))
     wanted = {x for r in rows for x in r[2:-2] if x}
 

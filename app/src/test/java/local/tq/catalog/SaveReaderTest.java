@@ -15,6 +15,25 @@ public class SaveReaderTest {
         data.write(s.getBytes("ISO-8859-1"));
     }
     @org.junit.Test
+    public void readsCharacterBankAndRejectsTruncation() throws Exception{
+        data.reset();
+        word("begin_block");number(0);word("stashVersion");number(6);
+        word("fName");word("bank");word("sackWidth");number(8);word("sackHeight");number(10);
+        word("numItems");number(1);word("stackCount");number(0);word("begin_block");number(0);
+        word("baseName");word("Ring");
+        for(String key:new String[]{"prefixName","suffixName","relicName","relicBonus"}){word(key);word("");}
+        word("seed");number(1);word("var1");number(0);word("relicName2");word("");word("relicBonus2");word("");word("var2");number(0);
+        word("end_block");number(0);byte[] bank=data.toByteArray();
+        SaveReader reader=new SaveReader();reader.parseBank(bank,"Hero",1);
+        assert reader.items.size()==1 && reader.items.get(0).bag.equals("Bank 2") && reader.items.get(0).hero.equals("Hero");
+        data.reset();word("stashVersion");number(6);word("sackHeight");number(10);word("numItems");number(2);
+        try{new SaveReader().parseBank(data.toByteArray(),"Hero",0);throw new AssertionError("Truncated bank accepted");}
+        catch(SaveReader.Invalid expected){}
+        JSONArray row=new JSONArray().put("Ring").put("Hero").put("Bank 2");
+        assert ItemFilter.matches(java.util.Collections.emptySet(),"Bank",row);
+        assert !ItemFilter.matches(java.util.Collections.emptySet(),"Bags",row);
+    }
+    @org.junit.Test
     public void verifyModel() throws Exception{
         data.reset();
         assert Requirements.equationKey("WeaponHunting_RangedOneHand").equals("bowLevelEquation");
